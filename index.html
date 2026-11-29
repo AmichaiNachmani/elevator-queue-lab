@@ -69,6 +69,8 @@ select, input { border: 1px solid var(--line); background: var(--surface); borde
 .muted { color: var(--muted); }
 .mono { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 [hidden] { display: none !important; }
+/* Debug mode shows the detail (class "dbg"); by default it is hidden */
+body:not(.debug) .dbg { display: none !important; }
 
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 14px; }
 .top .brand { display: flex; flex-direction: column; gap: 2px; margin-right: auto; min-width: 0; }
@@ -78,6 +80,7 @@ select, input { border: 1px solid var(--line); background: var(--surface); borde
 .seg button { border: 0; border-radius: 0; padding: 6px 12px; background: transparent; }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+#debug[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .seg.mode button[data-mode="shabbat"][aria-pressed="true"] { background: var(--shabbat-soft); color: var(--shabbat); }
 
 .lab { display: grid; grid-template-columns: minmax(240px, 290px) minmax(320px, 1fr) minmax(300px, 400px); gap: 14px; align-items: start; }
@@ -145,9 +148,10 @@ select, input { border: 1px solid var(--line); background: var(--surface); borde
 .signal .lamp.red { background: #ef4444; }
 .signal .lamp.yellow { background: #facc15; }
 .signal .lamp.green { background: #22c55e; }
-.signal[data-light="red"] .lamp.red, .signal[data-light="yellow"] .lamp.yellow, .signal[data-light="green"] .lamp.green { opacity: 1; }
+.signal[data-light="red"] .lamp.red, .signal[data-light="yellow"] .lamp.yellow, .signal[data-light="green"] .lamp.green,
+.signal[data-light="green_yellow"] .lamp.green, .signal[data-light="green_yellow"] .lamp.yellow { opacity: 1; }
 .signal[data-light="red"] .signal-text { color: var(--danger); }
-.signal[data-light="yellow"] .signal-text { color: var(--wait); }
+.signal[data-light="yellow"] .signal-text, .signal[data-light="green_yellow"] .signal-text { color: var(--wait); }
 .signal[data-light="green"] .signal-text { color: var(--ok); }
 .display { font-family: var(--font-data); font-size: 44px; font-weight: 700; line-height: 1; min-width: 2.2ch; font-variant-numeric: tabular-nums; }
 .car-status .state { display: flex; flex-direction: column; gap: 3px; }
@@ -172,7 +176,7 @@ select, input { border: 1px solid var(--line); background: var(--surface); borde
 .plan li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 6px; }
 .plan li.current { background: var(--accent-soft); }
 .plan li.pass2 { color: var(--muted); }
-.plan li.turn { color: var(--shabbat); font-size: 12px; padding: 2px 6px; }
+.plan .turn-mark { color: var(--shabbat); font-weight: 700; }
 .plan .n { font-family: var(--font-data); font-size: 11px; min-width: 20px; text-align: center; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); }
 .plan .fl { font-family: var(--font-data); font-weight: 700; color: var(--ink); }
 .plan .pick { color: var(--wait); font-size: 12px; white-space: nowrap; }
@@ -238,8 +242,10 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
       <button type="button" data-speed="4" aria-pressed="false">×4</button>
     </div>
     <button type="button" id="pause">Pause</button>
-    <label class="muted" title="How long the doors stay open before the yellow light (in normal mode the doors stay open for green + yellow). Applies from the next stop.">Green <select id="green-seconds"></select></label>
-    <label class="muted" title="Shabbat traffic light: the last seconds before the doors close. Nobody is recognised then; a person standing there is recognised when the light turns red.">Yellow <select id="yellow-seconds"></select></label>
+    <button type="button" id="debug" aria-pressed="false" title="Show the detailed view: how each controller decides, the Place form and the decision log">Debug</button>
+    <label class="muted" title="How long the doors stay open with the green light alone, before the yellow light (the doors are open for green + the longer of the two yellow windows; in normal mode too). Applies from the next stop.">Green <select id="green-seconds"></select></label>
+    <label class="muted" title="Shabbat: the last seconds before the doors close in which nobody is recognised at the car's floor. A person standing there is recognised when the light turns red.">No recognition here <select id="yellow-here"></select></label>
+    <label class="muted" title="Shabbat: the last seconds before the doors close in which nobody is recognised at the other floors. The light is green + yellow during the longer window and yellow alone during the shorter one.">elsewhere <select id="yellow-elsewhere"></select></label>
     <label class="muted">Top floor <select id="top-floor"></select></label>
     <button type="button" id="reset">Reset simulation</button>
   </div>
@@ -266,15 +272,15 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
     <div class="floors" id="floors">
       <div class="car" id="car"><span id="car-floor">0</span><span class="riders" id="car-riders"></span></div>
     </div>
-    <h3>Place someone waiting</h3>
-    <form class="place-form" id="place-form">
+    <h3 class="dbg">Place someone waiting</h3>
+    <form class="place-form dbg" id="place-form">
       <select id="place-who" aria-label="Person"></select>
       <label>at floor <select id="place-floor"></select></label>
       <button type="submit" class="primary">Place</button>
       <button type="button" id="clear-waiting">Clear people</button>
     </form>
-    <p class="hint">As with a camera sighting, only the person and the floor are given. The destination is their own floor, or the entrance when they wait on their own floor. They board when the doors open there.</p>
-    <h3>Keypad <span id="keypad-note"></span></h3>
+    <p class="hint dbg">As with a camera sighting, only the person and the floor are given. The destination is their own floor, or the entrance when they wait on their own floor. They board when the doors open there.</p>
+    <h3>Keypad <span id="keypad-note" class="dbg"></span></h3>
     <div class="keypad" id="keypad"></div>
   </section>
 
@@ -297,7 +303,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
     <ul class="plan" id="plan"></ul>
     <h3>In the car</h3>
     <div class="riding-list" id="riding"></div>
-    <details class="fold">
+    <details class="fold dbg">
       <summary><h3>How each next floor was chosen</h3><span class="fold-btn" aria-hidden="true"></span></summary>
       <ul class="log" id="decisions"></ul>
     </details>
@@ -417,6 +423,7 @@ class Elevator {
       commandCheck: this.commandCheck(),
       lastRead: this.lastRead,
       signal: this.signal(),
+      blocked: { carFloor: this.blocked(true), otherFloors: this.blocked(false) },
       doorsCloseIn: this.doorsCloseIn(),
     };
   }
@@ -596,16 +603,22 @@ class Elevator {
     if (!this.pending.size && !this.shabbat) this.direction = 0;
   }
   dwell() { return this.shabbat ? this.cfg.shabbatStopSeconds : this.cfg.doorOpenSeconds; }
-  // Shabbat traffic light: red (doors closed), green (open), yellow (the last seconds before they close).
+  // Shabbat: no recognitions in the last seconds before the doors close, one window for the car's own floor and
+  // one for the other floors. Light: red (doors closed), green (open), green_yellow (the longer window running),
+  // yellow (both windows running).
   doorsCloseIn() { return this.doorsOpenUntil === null ? null : Math.max(0, this.doorsOpenUntil - this.now); }
-  yellow() {
+  blocked(carFloor) {
     const remaining = this.doorsCloseIn();
-    return this.shabbat && remaining !== null && remaining <= this.cfg.shabbatWarningSeconds;
+    const limit = carFloor ? this.cfg.shabbatWarningSeconds : this.cfg.shabbatOtherWarningSeconds;
+    return this.shabbat && remaining !== null && remaining <= limit;
   }
+  acceptsAt(floor) { return !this.blocked(floor === pyRound(this.position)); }
+  yellow() { return this.blocked(true) || this.blocked(false); }  // recognitions are paused at some floor
   signal() {
     if (!this.shabbat) return null;
     if (this.doorsOpenUntil === null) return "red";
-    return this.yellow() ? "yellow" : "green";
+    const n = Number(this.blocked(true)) + Number(this.blocked(false));
+    return n === 2 ? "yellow" : n === 1 ? "green_yellow" : "green";
   }
   doorsOpenAt(floor) { return this.doorsOpenUntil !== null && Math.abs(this.position - floor) <= EPS; }
   travelDirection() {
@@ -728,7 +741,7 @@ class Dispatcher {
     this.log = log;
     this.queue = new ShabbatQueue(elevator);
     this.where = new Map();  // id -> {state: waiting|riding|at_floor, floor, destination}
-    this.inView = new Map();  // id -> floor: placed during the yellow light, not recognised yet
+    this.inView = new Map();  // id -> floor: placed while recognitions there were paused, not recognised yet
     elevator.onStop = (floor) => this.handleStop(floor);
     elevator.onDoorsClosed = () => {};
   }
@@ -761,11 +774,11 @@ class Dispatcher {
     const current = this.where.get(person.id);
     if (current && (current.state === "waiting" || current.state === "riding")) throw new Error(`${person.name} is already ${current.state}.`);
     if (this.inView.has(person.id)) throw new Error(`${person.name} is already in view, not recognised yet.`);
-    if (this.elevator.yellow()) {
-      // Yellow light: not recognised now. They are taken to be still standing there, so they are recognised at
+    if (!this.elevator.acceptsAt(floor)) {
+      // Recognitions at this floor are paused (the doors are about to close): not recognised now. They are taken to be still standing there, so they are recognised at
       // the start of the red light, after the car has read its command (recogniseInView).
       this.inView.set(person.id, floor);
-      this.log(`<bdi>${esc(person.name)}</bdi> in view at <b>${floor}</b> during the yellow light: not recognised yet`);
+      this.log(`<bdi>${esc(person.name)}</bdi> in view at <b>${floor}</b> while recognitions there are paused (yellow): not recognised yet`);
       return;
     }
     this.where.set(person.id, { state: "waiting", floor, destination });
@@ -773,12 +786,12 @@ class Dispatcher {
     if (this.elevator.doorsOpenFloor === floor) this.handleStop(floor);  // doors already open here: board now
     else this.call(floor);
   }
-  // Start of the red light: the people in view during the yellow light are recognised now.
+  // Start of the red light: the people in view while recognitions were paused are recognised now.
   recogniseInView() {
     const seen = [...this.inView];
     this.inView.clear();
     for (const [id, floor] of seen) {
-      this.log(`<bdi>${esc(this.name(id))}</bdi> recognised at <b>${floor}</b> (after the yellow light)`);
+      this.log(`<bdi>${esc(this.name(id))}</bdi> recognised at <b>${floor}</b> (the light turned red)`);
       try { this.addWaiting(floor, id); } catch (e) { this.log(`<span class="muted">${esc(e.message)}</span>`); }
     }
   }
@@ -845,23 +858,24 @@ function load() {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const data = JSON.parse(raw);
-      if (Array.isArray(data.people)) return { people: data.people, topFloor: data.topFloor || 10, shabbat: !!data.shabbat, greenSeconds: data.greenSeconds ?? Math.max(0, (data.doorSeconds ?? 3) - (data.yellowSeconds ?? 1)), yellowSeconds: data.yellowSeconds ?? 1, examples: false };
+      if (Array.isArray(data.people)) return { people: data.people, topFloor: data.topFloor || 10, shabbat: !!data.shabbat, greenSeconds: data.greenSeconds ?? Math.max(0, (data.doorSeconds ?? 3) - (data.yellowSeconds ?? 1)), yellowHere: data.yellowHere ?? data.yellowSeconds ?? 1, yellowElsewhere: data.yellowElsewhere ?? data.yellowSeconds ?? 1, debug: !!data.debug, examples: false };
     }
   } catch (e) { /* storage unavailable: use examples */ }
-  return { people: EXAMPLES.map(([name, floor]) => ({ id: newId(), name, floor })), topFloor: 10, shabbat: false, greenSeconds: 2, yellowSeconds: 1, examples: true };
+  return { people: EXAMPLES.map(([name, floor]) => ({ id: newId(), name, floor })), topFloor: 10, shabbat: false, greenSeconds: 2, yellowHere: 1, yellowElsewhere: 1, debug: false, examples: true };
 }
 const app = load();
 function save() {
   app.examples = false;
-  try { localStorage.setItem(STORE_KEY, JSON.stringify({ people: app.people, topFloor: app.topFloor, shabbat: app.shabbat, greenSeconds: app.greenSeconds, yellowSeconds: app.yellowSeconds })); } catch (e) { /* not saved */ }
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ people: app.people, topFloor: app.topFloor, shabbat: app.shabbat, greenSeconds: app.greenSeconds, yellowHere: app.yellowHere, yellowElsewhere: app.yellowElsewhere, debug: app.debug })); } catch (e) { /* not saved */ }
 }
 
 /* ---------------------------------------------------------------- simulation wiring */
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let sim, dispatcher, simTime, speed = 1, paused = false, activity = [];
-const cfg = () => ({ minFloor: 0, maxFloor: app.topFloor, entrance: 0, secondsPerFloor: 1.5, doorOpenSeconds: stopSeconds(), shabbatStopSeconds: stopSeconds(), shabbatWarningSeconds: app.yellowSeconds });
-function stopSeconds() { return app.greenSeconds + app.yellowSeconds; }  // the doors are open for green + yellow
+const cfg = () => ({ minFloor: 0, maxFloor: app.topFloor, entrance: 0, secondsPerFloor: 1.5, doorOpenSeconds: stopSeconds(), shabbatStopSeconds: stopSeconds(), shabbatWarningSeconds: app.yellowHere, shabbatOtherWarningSeconds: app.yellowElsewhere });
+// The doors are open for green + the longer yellow window.
+function stopSeconds() { return app.greenSeconds + Math.max(app.yellowHere, app.yellowElsewhere); }
 const fmtT = (t) => `${t.toFixed(1)}s`;
 function logActivity(html) {
   activity.unshift({ t: simTime, html });
@@ -923,9 +937,11 @@ function buildSelectors() {
   const greenChoices = [...new Set([1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, app.greenSeconds])].sort((a, b) => a - b);
   $("#green-seconds").innerHTML = greenChoices.map((n) => `<option value="${n}">${n} s</option>`).join("");
   $("#green-seconds").value = String(app.greenSeconds);
-  const yellowChoices = [...new Set([0, 0.5, 1, 1.5, 2, 3, 5, 10, 15, 20, app.yellowSeconds])].sort((a, b) => a - b);
-  $("#yellow-seconds").innerHTML = yellowChoices.map((n) => `<option value="${n}">${n} s</option>`).join("");
-  $("#yellow-seconds").value = String(app.yellowSeconds);
+  for (const [id, key] of [["#yellow-here", "yellowHere"], ["#yellow-elsewhere", "yellowElsewhere"]]) {
+    const yellowChoices = [...new Set([0, 0.5, 1, 1.5, 2, 3, 5, 10, 15, 20, app[key]])].sort((a, b) => a - b);
+    $(id).innerHTML = yellowChoices.map((n) => `<option value="${n}">${n} s</option>`).join("");
+    $(id).value = String(app[key]);
+  }
 }
 
 /* ---------------------------------------------------------------- rendering */
@@ -980,7 +996,8 @@ function renderBuilding(s) {
   if (s.signal) {
     signal.dataset.light = s.signal;
     const closeIn = s.doorsCloseIn !== null ? ` · doors close in ${s.doorsCloseIn.toFixed(1)} s` : "";
-    $("#signal-text").textContent = { red: "Red · doors closed", green: `Green · doors open${closeIn}`, yellow: `Yellow · no new recognitions${closeIn}` }[s.signal];
+    const where = s.blocked.carFloor ? "at this floor" : "at the other floors";
+    $("#signal-text").textContent = { red: "Red · doors closed", green: `Green · doors open${closeIn}`, green_yellow: `Green + yellow · no new recognitions ${where}${closeIn}`, yellow: `Yellow · no new recognitions${closeIn}` }[s.signal];
   }
 }
 
@@ -1006,8 +1023,8 @@ function renderPanels(s) {
 
   // controller column
   $("#display").textContent = `${s.currentFloor}${s.state === "moving_up" ? "▲" : s.state === "moving_down" ? "▼" : ""}`;
-  const modeText = shabbat ? `stops every floor (green ${app.greenSeconds} s + yellow ${app.yellowSeconds} s)` : "";
-  $("#state-text").textContent = `${STATE_TEXT[s.state]}${modeText ? " · " + modeText : ""} · cycle ${s.cycle}`;
+  const modeText = shabbat ? `stops every floor (${stopSeconds()} s; no recognitions here in the last ${app.yellowHere} s, elsewhere in the last ${app.yellowElsewhere} s)` : "";
+  $("#state-text").textContent = app.debug ? `${STATE_TEXT[s.state]}${modeText ? " · " + modeText : ""} · cycle ${s.cycle}` : `Cycle ${s.cycle}`;
   const pill = $("#mode-pill");
   pill.className = `pill ${s.mode}`;
   pill.textContent = shabbat ? "Shabbat mode" : "Normal mode";
@@ -1017,10 +1034,10 @@ function renderPanels(s) {
   const SOURCE = { sweep: "own sweep", "system command": "system command", buttons: "buttons" };
   const read = s.lastRead;
   const readLine = shabbat && read
-    ? `<div class="ctl-sub">Last read at ${fmtT(read.readAt)}: ${read.followed ? `<span class="yes">followed</span>` : `<span class="no">ignored</span>`} command <b>${read.floor}</b>${read.via != null ? ` via ${read.via}` : ""} written at ${fmtT(read.writtenAt)} (${esc(read.reason)})</div>`
+    ? `<div class="ctl-sub dbg">Last read at ${fmtT(read.readAt)}: ${read.followed ? `<span class="yes">followed</span>` : `<span class="no">ignored</span>`} command <b>${read.floor}</b>${read.via != null ? ` via ${read.via}` : ""} written at ${fmtT(read.writtenAt)} (${esc(read.reason)})</div>`
     : "";
   setHTML($("#elev-next"), `<div class="ctl-line"><span class="ctl-name">Elevator controller</span> ${nxt
-    ? `${nxt.moving ? "target" : "next target"} <b>${nxt.floor} ${nxt.direction ? ARROW[nxt.direction] : ""}</b>${nxt.via != null ? ` <span class="pill" title="Turns at ${nxt.via} without stopping or opening the doors">via ${nxt.via} ↩</span>` : ""} <span class="pill">${SOURCE[nxt.source] || esc(nxt.source)}</span> <span class="muted">${esc(nxt.reason)}</span>`
+    ? `${nxt.moving ? "target" : "next target"} <b>${nxt.floor} ${nxt.direction ? ARROW[nxt.direction] : ""}</b>${nxt.via != null ? ` <span class="pill" title="Turns at ${nxt.via} without stopping or opening the doors">via ${nxt.via} ↩</span>` : ""} <span class="pill">${SOURCE[nxt.source] || esc(nxt.source)}</span> <span class="muted dbg">${esc(nxt.reason)}</span>`
     : `<span class="muted">no target</span>`}</div>${readLine}`);
   // System controller: the next-target command (Shabbat mode), with the time it was written.
   const cmd = s.command;
@@ -1030,15 +1047,15 @@ function renderPanels(s) {
     sys = `<span class="muted">Normal mode: placed people press the elevator's buttons.</span>`;
   } else if (cmd) {
     const verdict = !check ? ""
-      : check.alreadyRead ? `<span class="muted">already read by the elevator</span>`
-      : check.willFollow ? `<span class="yes">will be followed when the doors close</span> <span class="muted">(${check.age.toFixed(1)} s old then, limit ${check.limit} s)</span>`
-      : check.when === "doors_close" ? `<span class="no">too old: ${check.age.toFixed(1)} s when the doors close, limit ${check.limit} s</span>`
-      : `<span class="no">written while the car moves: too old by its next stop</span>`;
+      : check.alreadyRead ? `<span class="muted dbg">already read by the elevator</span>`
+      : check.willFollow ? `<span class="yes dbg">will be followed when the doors close</span> <span class="muted dbg">(${check.age.toFixed(1)} s old then, limit ${check.limit} s)</span>`
+      : check.when === "doors_close" ? `<span class="no dbg">too old: ${check.age.toFixed(1)} s when the doors close, limit ${check.limit} s</span>`
+      : `<span class="no dbg">written while the car moves: too old by its next stop</span>`;
     const valid = !!(check && check.willFollow);
-    const note = s.commandNote ? `<div class="ctl-sub">No new command (${esc(s.commandNote)}); this one stays with its old time.</div>` : "";
-    sys = `command <b>${cmd.floor} ${ARROW[cmd.direction] || ""}</b>${cmd.via != null ? ` <span class="pill" title="Turn at ${cmd.via} without stopping, then straight on to ${cmd.floor}">via ${cmd.via} ↩</span>` : ""} <span class="cmd-time ${valid ? "valid" : "stale"}" title="${valid ? "Valid: the elevator will follow it when its doors close" : "Not valid: the elevator will not follow it"}">written at ${fmtT(cmd.writtenAt)}</span> ${verdict}<div class="ctl-sub">${esc(cmd.reason)}</div>${note}`;
+    const note = s.commandNote ? `<div class="ctl-sub dbg">No new command (${esc(s.commandNote)}); this one stays with its old time.</div>` : "";
+    sys = `command <b>${cmd.floor} ${ARROW[cmd.direction] || ""}</b>${cmd.via != null ? ` <span class="pill" title="Turn at ${cmd.via} without stopping, then straight on to ${cmd.floor}">via ${cmd.via} ↩</span>` : ""} <span class="cmd-time ${valid ? "valid" : "stale"}" title="${valid ? "Valid: the elevator will follow it when its doors close" : "Not valid: the elevator will not follow it"}">written at ${fmtT(cmd.writtenAt)}</span> ${verdict}<div class="ctl-sub dbg">${esc(cmd.reason)}</div>${note}`;
   } else {
-    sys = `no command <span class="muted">(${esc(s.commandNote || "nothing queued")}): the car goes on by itself</span>`;
+    sys = `no command <span class="muted dbg">(${esc(s.commandNote || "nothing queued")}): the car goes on by itself</span>`;
   }
   setHTML($("#sys-command"), `<div class="ctl-line"><span class="ctl-name">System controller</span> ${sys}</div>`);
 
@@ -1047,7 +1064,9 @@ function renderPanels(s) {
   const plan = dispatcher.annotatedPlan(s.plan);
   const items = [];
   plan.forEach((step, i) => {
-    if (step.pass === 2 && (i === 0 || plan[i - 1].pass === 1)) items.push(`<li class="turn">↩ then turns ${ARROW[step.direction]}</li>`);
+    // The first floor after the car turns carries the turn mark on its own row (no extra row).
+    const turn = step.pass === 2 && (i === 0 || plan[i - 1].pass === 1)
+      ? `<span class="turn-mark" title="The car turns first, then goes ${step.direction}">↩</span>` : "";
     const who = [
       ...step.pickups.map((q) => `<span class="pick">🧍<bdi>${esc(q.name)}</bdi> → ${q.destination}</span>`),
       ...step.dropoffs.map((q) => `<span class="drop-off">⇣<bdi>${esc(q.name)}</bdi></span>`),
@@ -1055,7 +1074,7 @@ function renderPanels(s) {
     const why = step.pass === 1
       ? (shabbat ? "Ahead and not before the car's next target: served on this pass" : "Ahead of the car in its current direction")
       : (shabbat ? "Behind the car or before its next target: served after the car turns" : "Behind the car: served after it turns");
-    items.push(`<li class="pass${step.pass}${moving && step.floor === s.target ? " current" : ""}" title="${why}"><span class="n">${i + 1}</span><span class="fl">${step.floor}</span>${ARROW[step.direction]} ${who}</li>`);
+    items.push(`<li class="pass${step.pass}${moving && step.floor === s.target ? " current" : ""}" title="${why}"><span class="n">${i + 1}</span>${turn}<span class="fl">${step.floor}</span>${ARROW[step.direction]} ${who}</li>`);
   });
   setHTML($("#plan"), items.join("") || `<li class="muted">${shabbat ? "Empty: the car sweeps floor by floor on its own." : "Empty. Place someone waiting to start."}</li>`);
 
@@ -1082,7 +1101,7 @@ function frame(now) {
       const h = Math.min(0.05, left);
       simTime += h;
       sim.step(simTime);
-      if (dispatcher.inView.size && !sim.yellow()) dispatcher.recogniseInView();  // the light turned red
+      if (dispatcher.inView.size && !sim.yellow()) dispatcher.recogniseInView();  // no window running: red
       if (scenarioRun) checkScenario();
       left -= h;
     }
@@ -1107,14 +1126,24 @@ document.querySelectorAll(".seg.speed button").forEach((b) => b.addEventListener
   document.querySelectorAll(".seg.speed button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
 }));
 $("#pause").addEventListener("click", () => { paused = !paused; $("#pause").textContent = paused ? "Resume" : "Pause"; });
+// Debug mode: the detailed view (off by default, saved in this browser).
+function applyDebug() {
+  document.body.classList.toggle("debug", app.debug);
+  $("#debug").setAttribute("aria-pressed", String(app.debug));
+}
+$("#debug").addEventListener("click", () => { app.debug = !app.debug; applyDebug(); save(); });
+applyDebug();
 $("#reset").addEventListener("click", () => { resetSim(); renderScenarioEditor(); toast("Simulation reset. Your people list is kept."); });
-$("#yellow-seconds").addEventListener("change", (ev) => {
-  app.yellowSeconds = Number(ev.target.value);
-  sim.cfg.shabbatWarningSeconds = app.yellowSeconds;  // the light: at once
-  sim.cfg.doorOpenSeconds = sim.cfg.shabbatStopSeconds = stopSeconds();  // the stop: from the next one
-  logActivity(`Yellow light <b>${app.yellowSeconds} s</b> before the doors close`);
-  save();
-});
+for (const [id, key, where] of [["#yellow-here", "yellowHere", "at the car's floor"], ["#yellow-elsewhere", "yellowElsewhere", "at the other floors"]]) {
+  $(id).addEventListener("change", (ev) => {
+    app[key] = Number(ev.target.value);
+    sim.cfg.shabbatWarningSeconds = app.yellowHere;  // the windows: at once
+    sim.cfg.shabbatOtherWarningSeconds = app.yellowElsewhere;
+    sim.cfg.doorOpenSeconds = sim.cfg.shabbatStopSeconds = stopSeconds();  // the stop: from the next one
+    logActivity(`No recognitions ${where} in the last <b>${app[key]} s</b> before the doors close`);
+    save();
+  });
+}
 $("#green-seconds").addEventListener("change", (ev) => {
   app.greenSeconds = Number(ev.target.value);
   sim.cfg.doorOpenSeconds = sim.cfg.shabbatStopSeconds = stopSeconds();  // read at each stop: from the next one
@@ -1173,7 +1202,8 @@ $("#keypad").addEventListener("click", (ev) => {
    way, with that light ("any" matches every light, and normal mode, which has none); the person is then
    recognised at floor "at". Kept in this browser's local storage. */
 const SCENARIO_KEY = "elevator-queue-lab:scenarios:v1";
-const LIGHTS = ["any", "red", "yellow", "green"];
+const LIGHTS = ["any", "red", "yellow", "green_yellow", "green"];
+const LIGHT_NAME = { green_yellow: "green + yellow" };
 let scenarioRun = null;  // {id, fired: Map(stepId -> {t, ok, text}), done}
 
 function loadScenarios() {
@@ -1223,7 +1253,7 @@ function renderScenarioEditor() {
       <span>When in cycle</span><input type="number" min="1" max="99" step="1" data-field="cycle" value="${st.cycle}" aria-label="Cycle">
       <span>the car is at floor</span><select data-field="floor" aria-label="Car floor">${floorOptions(st.floor)}</select>
       <span>going</span><select data-field="direction" aria-label="Direction"><option value="up" ${st.direction === "up" ? "selected" : ""}>up ▲</option><option value="down" ${st.direction === "down" ? "selected" : ""}>down ▼</option></select>
-      <span>with light</span><select data-field="light" aria-label="Light">${LIGHTS.map((l) => `<option value="${l}" ${l === st.light ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <span>with light</span><select data-field="light" aria-label="Light">${LIGHTS.map((l) => `<option value="${l}" ${l === st.light ? "selected" : ""}>${LIGHT_NAME[l] || l}</option>`).join("")}</select>
       <span class="arrow">→</span>
       <select data-field="personId" aria-label="Person">${peopleOpts(st.personId)}</select>
       <span>is recognised at floor</span><select data-field="at" aria-label="Floor where the person is recognised">${floorOptions(st.at)}</select>
