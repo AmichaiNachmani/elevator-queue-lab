@@ -83,7 +83,8 @@ body:not(.debug) .dbg { display: none !important; }
 #debug[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .seg.mode button[data-mode="shabbat"][aria-pressed="true"] { background: var(--shabbat-soft); color: var(--shabbat); }
 
-.lab { display: grid; grid-template-columns: minmax(240px, 290px) minmax(320px, 1fr) minmax(300px, 400px); gap: 14px; align-items: start; }
+/* The building keeps a modest width; the controller column takes the remaining space. */
+.lab { display: grid; grid-template-columns: minmax(240px, 290px) minmax(280px, 380px) minmax(300px, 1fr); gap: 14px; align-items: start; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
 @media (max-width: 1150px) {
   .lab { grid-template-columns: minmax(240px, 290px) minmax(0, 1fr); }
@@ -243,7 +244,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
     </div>
     <button type="button" id="pause">Pause</button>
     <button type="button" id="debug" aria-pressed="false" title="Show the detailed view: how each controller decides, the Place form and the decision log">Debug</button>
-    <label class="muted" title="How long the doors stay open with the green light alone, before the yellow light (the doors are open for green + the longer of the two yellow windows; in normal mode too). Applies from the next stop.">Green <select id="green-seconds"></select></label>
+    <label class="muted" title="How long the doors stay open, counted back from the moment they close (in normal mode too). The two yellow windows are counted back from the same moment, so they overlap the green: green + yellow during the longer one, yellow alone during the shorter one. Applies from the next stop.">Green <select id="green-seconds"></select></label>
     <label class="muted" title="Shabbat: the last seconds before the doors close in which nobody is recognised at the car's floor. A person standing there is recognised when the light turns red.">No recognition here <select id="yellow-here"></select></label>
     <label class="muted" title="Shabbat: the last seconds before the doors close in which nobody is recognised at the other floors. The light is green + yellow during the longer window and yellow alone during the shorter one.">elsewhere <select id="yellow-elsewhere"></select></label>
     <label class="muted">Top floor <select id="top-floor"></select></label>
@@ -610,7 +611,7 @@ class Elevator {
   blocked(carFloor) {
     const remaining = this.doorsCloseIn();
     const limit = carFloor ? this.cfg.shabbatWarningSeconds : this.cfg.shabbatOtherWarningSeconds;
-    return this.shabbat && remaining !== null && remaining <= limit;
+    return this.shabbat && remaining !== null && remaining <= limit + EPS;  // a window as long as the stop covers all of it
   }
   acceptsAt(floor) { return !this.blocked(floor === pyRound(this.position)); }
   yellow() { return this.blocked(true) || this.blocked(false); }  // recognitions are paused at some floor
@@ -858,15 +859,24 @@ function load() {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const data = JSON.parse(raw);
-      if (Array.isArray(data.people)) return { people: data.people, topFloor: data.topFloor || 10, shabbat: !!data.shabbat, greenSeconds: data.greenSeconds ?? Math.max(0, (data.doorSeconds ?? 3) - (data.yellowSeconds ?? 1)), yellowHere: data.yellowHere ?? data.yellowSeconds ?? 1, yellowElsewhere: data.yellowElsewhere ?? data.yellowSeconds ?? 1, debug: !!data.debug, examples: false };
+      if (Array.isArray(data.people)) {
+        const yellowHere = data.yellowHere ?? data.yellowSeconds ?? 1;
+        const yellowElsewhere = data.yellowElsewhere ?? data.yellowSeconds ?? 1;
+        // Green is the whole time the doors are open, counted back from when they close. Settings saved before
+        // that (greenFromClose missing) held the green-only time before the yellow: add the longer window.
+        const greenSeconds = data.greenFromClose ? data.greenSeconds
+          : data.greenSeconds !== undefined ? data.greenSeconds + Math.max(yellowHere, yellowElsewhere)
+          : data.doorSeconds ?? 3;
+        return { people: data.people, topFloor: data.topFloor || 10, shabbat: !!data.shabbat, greenSeconds, yellowHere, yellowElsewhere, debug: !!data.debug, examples: false };
+      }
     }
   } catch (e) { /* storage unavailable: use examples */ }
-  return { people: EXAMPLES.map(([name, floor]) => ({ id: newId(), name, floor })), topFloor: 10, shabbat: false, greenSeconds: 2, yellowHere: 1, yellowElsewhere: 1, debug: false, examples: true };
+  return { people: EXAMPLES.map(([name, floor]) => ({ id: newId(), name, floor })), topFloor: 10, shabbat: false, greenSeconds: 3, yellowHere: 1, yellowElsewhere: 1, debug: false, examples: true };
 }
 const app = load();
 function save() {
   app.examples = false;
-  try { localStorage.setItem(STORE_KEY, JSON.stringify({ people: app.people, topFloor: app.topFloor, shabbat: app.shabbat, greenSeconds: app.greenSeconds, yellowHere: app.yellowHere, yellowElsewhere: app.yellowElsewhere, debug: app.debug })); } catch (e) { /* not saved */ }
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ people: app.people, topFloor: app.topFloor, shabbat: app.shabbat, greenSeconds: app.greenSeconds, greenFromClose: true, yellowHere: app.yellowHere, yellowElsewhere: app.yellowElsewhere, debug: app.debug })); } catch (e) { /* not saved */ }
 }
 
 /* ---------------------------------------------------------------- simulation wiring */
@@ -874,8 +884,10 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let sim, dispatcher, simTime, speed = 1, paused = false, activity = [];
 const cfg = () => ({ minFloor: 0, maxFloor: app.topFloor, entrance: 0, secondsPerFloor: 1.5, doorOpenSeconds: stopSeconds(), shabbatStopSeconds: stopSeconds(), shabbatWarningSeconds: app.yellowHere, shabbatOtherWarningSeconds: app.yellowElsewhere });
-// The doors are open for green + the longer yellow window.
-function stopSeconds() { return app.greenSeconds + Math.max(app.yellowHere, app.yellowElsewhere); }
+// Green, green + yellow and yellow are all counted back from the moment the doors close: the doors are open
+// for the green time, and the windows overlap its end (a window longer than the stop covers all of it).
+function stopSeconds() { return app.greenSeconds; }
+const TIME_CHOICES = [0, 0.5, 1, 1.5, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60];
 const fmtT = (t) => `${t.toFixed(1)}s`;
 function logActivity(html) {
   activity.unshift({ t: simTime, html });
@@ -934,12 +946,10 @@ function buildSelectors() {
   nf.value = keep && Number(keep) <= app.topFloor ? keep : "1";
   $("#top-floor").innerHTML = [5, 6, 7, 8, 9, 10, 12, 15, 20].map((n) => `<option value="${n}">${n}</option>`).join("");
   $("#top-floor").value = String(app.topFloor);
-  const greenChoices = [...new Set([1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, app.greenSeconds])].sort((a, b) => a - b);
-  $("#green-seconds").innerHTML = greenChoices.map((n) => `<option value="${n}">${n} s</option>`).join("");
-  $("#green-seconds").value = String(app.greenSeconds);
-  for (const [id, key] of [["#yellow-here", "yellowHere"], ["#yellow-elsewhere", "yellowElsewhere"]]) {
-    const yellowChoices = [...new Set([0, 0.5, 1, 1.5, 2, 3, 5, 10, 15, 20, app[key]])].sort((a, b) => a - b);
-    $(id).innerHTML = yellowChoices.map((n) => `<option value="${n}">${n} s</option>`).join("");
+  // The same choices for the green and both windows (all counted back from when the doors close).
+  for (const [id, key] of [["#green-seconds", "greenSeconds"], ["#yellow-here", "yellowHere"], ["#yellow-elsewhere", "yellowElsewhere"]]) {
+    const choices = [...new Set([...TIME_CHOICES, app[key]])].sort((a, b) => a - b);
+    $(id).innerHTML = choices.map((n) => `<option value="${n}">${n} s</option>`).join("");
     $(id).value = String(app[key]);
   }
 }
@@ -1023,7 +1033,7 @@ function renderPanels(s) {
 
   // controller column
   $("#display").textContent = `${s.currentFloor}${s.state === "moving_up" ? "▲" : s.state === "moving_down" ? "▼" : ""}`;
-  const modeText = shabbat ? `stops every floor (${stopSeconds()} s; no recognitions here in the last ${app.yellowHere} s, elsewhere in the last ${app.yellowElsewhere} s)` : "";
+  const modeText = shabbat ? `stops every floor (${stopSeconds()} s; no recognitions here in the last ${Math.min(app.yellowHere, stopSeconds())} s, elsewhere in the last ${Math.min(app.yellowElsewhere, stopSeconds())} s)` : "";
   $("#state-text").textContent = app.debug ? `${STATE_TEXT[s.state]}${modeText ? " · " + modeText : ""} · cycle ${s.cycle}` : `Cycle ${s.cycle}`;
   const pill = $("#mode-pill");
   pill.className = `pill ${s.mode}`;
@@ -1147,7 +1157,7 @@ for (const [id, key, where] of [["#yellow-here", "yellowHere", "at the car's flo
 $("#green-seconds").addEventListener("change", (ev) => {
   app.greenSeconds = Number(ev.target.value);
   sim.cfg.doorOpenSeconds = sim.cfg.shabbatStopSeconds = stopSeconds();  // read at each stop: from the next one
-  logActivity(`Green <b>${app.greenSeconds} s</b> from the next stop`);
+  logActivity(`Doors open <b>${app.greenSeconds} s</b> (green, counted back from the close) from the next stop`);
   save();
 });
 $("#top-floor").addEventListener("change", (ev) => { app.topFloor = Number(ev.target.value); save(); resetSim(); renderScenarioEditor(); toast(`Building now has floors 0 to ${app.topFloor}. Simulation reset.`); });
